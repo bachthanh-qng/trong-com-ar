@@ -442,8 +442,10 @@
       statusBadge.textContent = 'Lỗi tải file .glb';
     });
 
-    sceneEl.addEventListener('arError', () => {
-      statusBadge.textContent = 'Lỗi khởi tạo AR / kiểm tra targets.mind';
+    sceneEl.addEventListener('arError', (e) => {
+      const detail = e && e.detail ? (e.detail.error || JSON.stringify(e.detail)) : '';
+      console.error('MindAR arError:', detail);
+      statusBadge.textContent = detail ? `Lỗi khởi tạo AR: ${detail}` : 'Lỗi khởi tạo AR / kiểm tra camera & targets.mind';
     });
 
     targetEl.addEventListener('targetFound', () => {
