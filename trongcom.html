@@ -7,7 +7,7 @@
   <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
   <style>
-    * {
+    *, *::before, *::after {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
     }
@@ -283,6 +283,36 @@
       flex-shrink: 0;
     }
 
+    /* Nút nghe tiếng trống cơm */
+    #sound-toast {
+      position: fixed;
+      left: 14px;
+      bottom: 18px;
+      z-index: 26;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(20, 15, 11, 0.86);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(251, 191, 36, 0.48);
+      color: #fef3c7;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38);
+      transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+
+    #sound-toast.playing {
+      border-color: #fde68a;
+      background: linear-gradient(145deg, rgba(217, 119, 6, 0.96), rgba(146, 64, 14, 0.98));
+      color: #fffbeb;
+      transform: scale(1.04);
+    }
+
     #hotspot-layer {
       position: fixed;
       inset: 0;
@@ -323,7 +353,7 @@
       position: fixed;
       left: 14px;
       right: 14px;
-      bottom: 18px;
+      bottom: 62px;
       z-index: 30;
       display: none;
       background: linear-gradient(180deg, rgba(28, 22, 17, 0.95), rgba(17, 14, 12, 0.97));
@@ -403,7 +433,7 @@
         </li>
         <li class="guide-item">
           <span class="guide-num">4</span>
-          <span>Khi thẻ được nhận diện thành công, mô hình nhạc cụ 3D sẽ xuất hiện, cho phép bạn khám phá hình dáng và cấu tạo của nhạc cụ.</span>
+          <span>Khi thẻ được nhận diện thành công, mô hình nhạc cụ 3D sẽ xuất hiện. Chạm vào trống để nghe âm thanh.</span>
         </li>
       </ol>
       <button id="guide-start-btn" type="button">Bắt đầu trải nghiệm</button>
@@ -419,6 +449,11 @@
   </div>
 
   <div id="status-badge">Đang tìm ảnh mốc...</div>
+
+  <button id="sound-toast" type="button" aria-label="Phát âm thanh trống cơm">
+    <span id="sound-icon">♪</span>
+    <span id="sound-label">Chạm trống để nghe</span>
+  </button>
 
   <div id="scan-reticle" aria-hidden="true">
     <div class="reticle-box">
@@ -504,6 +539,101 @@
     const detailDesc = document.querySelector('#detail-desc');
     const detailClose = document.querySelector('#detail-close');
 
+    // Âm thanh trống cơm (com.mp3) - không hiển thị tên file trên UI
+    const AUDIO_CANDIDATES = ['./com.mp3', 'com.mp3', './assets/com.mp3'];
+    let audioIndex = 0;
+    const comAudio = new Audio(AUDIO_CANDIDATES[0]);
+    comAudio.preload = 'auto';
+
+    const soundToast = document.querySelector('#sound-toast');
+    const soundLabel = document.querySelector('#sound-label');
+    let soundToastTimer = null;
+
+    function tryPlayAudioSrc(src) {
+      comAudio.src = src;
+      comAudio.load();
+      comAudio.currentTime = 0;
+      const p = comAudio.play();
+      if (p && typeof p.then === 'function') {
+        return p.then(() => true).catch(() => false);
+      }
+      return Promise.resolve(true);
+    }
+
+    async function playComSound() {
+      comAudio.pause();
+      soundToast.classList.add('playing');
+      soundLabel.textContent = 'Đang phát tiếng trống cơm...';
+      clearTimeout(soundToastTimer);
+
+      const order = [
+        AUDIO_CANDIDATES[audioIndex],
+        ...AUDIO_CANDIDATES.filter((_, idx) => idx !== audioIndex)
+      ];
+
+      let played = false;
+      for (let i = 0; i < order.length; i++) {
+        const candidate = order[i];
+        const ok = await tryPlayAudioSrc(candidate);
+        if (ok) {
+          audioIndex = AUDIO_CANDIDATES.indexOf(candidate);
+          played = true;
+          break;
+        }
+      }
+
+      if (!played) {
+        soundToast.classList.remove('playing');
+        soundLabel.textContent = 'Không phát được âm thanh';
+        return;
+      }
+
+      soundToastTimer = setTimeout(() => {
+        soundToast.classList.remove('playing');
+        soundLabel.textContent = 'Chạm trống để nghe';
+      }, 2400);
+    }
+
+    comAudio.addEventListener('ended', () => {
+      clearTimeout(soundToastTimer);
+      soundToast.classList.remove('playing');
+      soundLabel.textContent = 'Chạm trống để nghe';
+    });
+
+    soundToast.addEventListener('click', (e) => {
+      e.stopPropagation();
+      playComSound();
+    });
+
+    // Raycaster + bounding-box hit-test để chạm vào trống cơm dễ trúng hơn
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    const hitBox = new THREE.Box3();
+    const hitPoint = new THREE.Vector3();
+
+    function hitTestModel(clientX, clientY) {
+      const cam = sceneEl && sceneEl.camera;
+      const meshRoot = modelEl && modelEl.getObject3D('mesh');
+      if (!cam || !meshRoot || !markerVisible) return false;
+
+      pointerNdc.x = (clientX / window.innerWidth) * 2 - 1;
+      pointerNdc.y = -(clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, cam);
+
+      const hits = raycaster.intersectObject(meshRoot, true);
+      if (hits && hits.some((h) => h.object && h.object.visible)) {
+        return true;
+      }
+
+      meshRoot.updateMatrixWorld(true);
+      hitBox.setFromObject(meshRoot);
+      if (!hitBox.isEmpty()) {
+        hitBox.expandByScalar(0.08);
+        return raycaster.ray.intersectBox(hitBox, hitPoint) !== null;
+      }
+      return false;
+    }
+
     // Điều khiển màn hình hướng dẫn
     const guideOverlay = document.querySelector('#guide-overlay');
     const guideStartBtn = document.querySelector('#guide-start-btn');
@@ -546,6 +676,9 @@
     let hasUserInteracted = false;
     let lastX = 0;
     let lastY = 0;
+    let gestureStartX = 0;
+    let gestureStartY = 0;
+    let gestureMoved = 0;
     let targetRotX = DEFAULT_ROT_X;
     let targetRotY = DEFAULT_ROT_Y;
     let currentRotX = DEFAULT_ROT_X;
@@ -617,7 +750,7 @@
         if (!modelLoaded) {
           statusBadge.textContent = 'Đã nhận nền — đang tải 3D...';
         } else {
-          statusBadge.textContent = 'Kéo 1 ngón xoay 360° • Chụm 2 ngón zoom';
+          statusBadge.textContent = 'Chạm trống nghe nhạc • Kéo xoay 360° • Zoom';
         }
       }
     }
@@ -690,20 +823,31 @@
       targetRotX += dy * 0.55;
     }
 
+    function isUiControl(target) {
+      return Boolean(
+        target.closest('.hotspot-btn') ||
+        target.closest('#detail-card') ||
+        target.closest('#help-btn') ||
+        target.closest('#sound-toast')
+      );
+    }
+
     window.addEventListener('touchstart', (e) => {
-      if (!markerVisible || isGuideOpen) return;
-      if (e.target.closest('.hotspot-btn') || e.target.closest('#detail-card') || e.target.closest('#help-btn')) return;
+      if (!markerVisible || isGuideOpen || isUiControl(e.target)) return;
 
       if (e.touches.length === 2) {
         isPinching = true;
         isDragging = false;
+        gestureMoved = 999;
         hasUserInteracted = true;
         initialPinchDist = getTouchDistance(e.touches);
       } else if (e.touches.length === 1 && !isPinching) {
         isDragging = true;
-        hasUserInteracted = true;
         lastX = e.touches[0].clientX;
         lastY = e.touches[0].clientY;
+        gestureStartX = lastX;
+        gestureStartY = lastY;
+        gestureMoved = 0;
       }
     }, { passive: true });
 
@@ -722,6 +866,10 @@
         const y = e.touches[0].clientY;
         const dx = x - lastX;
         const dy = y - lastY;
+        gestureMoved += Math.hypot(dx, dy);
+        if (gestureMoved > 8) {
+          hasUserInteracted = true;
+        }
         lastX = x;
         lastY = y;
         onDragDelta(dx, dy);
@@ -733,34 +881,48 @@
         isPinching = false;
       }
       if (e.touches.length === 0) {
+        if (isDragging && gestureMoved <= 12 && !isGuideOpen && hitTestModel(gestureStartX, gestureStartY)) {
+          playComSound();
+        }
         isDragging = false;
       } else if (e.touches.length === 1 && !isGuideOpen) {
         isDragging = true;
         lastX = e.touches[0].clientX;
         lastY = e.touches[0].clientY;
+        gestureStartX = lastX;
+        gestureStartY = lastY;
+        gestureMoved = 0;
       }
     });
 
     // Hỗ trợ kéo chuột / con lăn trên máy tính
     window.addEventListener('mousedown', (e) => {
-      if (!markerVisible || isGuideOpen || e.button !== 0) return;
-      if (e.target.closest('.hotspot-btn') || e.target.closest('#detail-card') || e.target.closest('#help-btn')) return;
+      if (!markerVisible || isGuideOpen || e.button !== 0 || isUiControl(e.target)) return;
       isDragging = true;
-      hasUserInteracted = true;
       lastX = e.clientX;
       lastY = e.clientY;
+      gestureStartX = lastX;
+      gestureStartY = lastY;
+      gestureMoved = 0;
     });
 
     window.addEventListener('mousemove', (e) => {
       if (!isDragging || !markerVisible || isGuideOpen) return;
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
+      gestureMoved += Math.hypot(dx, dy);
+      if (gestureMoved > 8) {
+        hasUserInteracted = true;
+      }
       lastX = e.clientX;
       lastY = e.clientY;
       onDragDelta(dx, dy);
     });
 
-    window.addEventListener('mouseup', () => {
+    window.addEventListener('mouseup', (e) => {
+      if (isDragging && gestureMoved <= 12 && !isGuideOpen && !isUiControl(e.target) && hitTestModel(e.clientX, e.clientY)) {
+        playComSound();
+      }
       isDragging = false;
     });
 
@@ -803,7 +965,6 @@
         let zPos = TARGET_Z;
         let sVal = BASE_EMERGE_SCALE;
 
-        // Hiệu ứng búng ra từ mặt hình ảnh mốc
         if (isEmerging) {
           emergeProgress = Math.min(1, emergeProgress + dt * 1.45);
           const eased = easeOutBack(emergeProgress);
@@ -814,7 +975,6 @@
           }
         }
 
-        // Làm mượt pose của targetObj bằng cách nội suy trên emergeObj (không đè lên targetObj)
         if (targetObj && emergeObj) {
           localDesiredPos.set(0, 0, zPos);
 
@@ -829,14 +989,12 @@
             smoothQuat.slerp(targetObj.quaternion, rotAlpha);
           }
 
-          // Quy đổi smoothPos & smoothQuat về hệ tọa độ cục bộ của targetObj
           invTargetQuat.copy(targetObj.quaternion).invert();
           emergeObj.quaternion.copy(invTargetQuat).multiply(smoothQuat);
           emergeObj.position.copy(smoothPos).sub(targetObj.position).applyQuaternion(invTargetQuat).add(localDesiredPos);
           emergeObj.scale.set(sVal, sVal, sVal);
         }
 
-        // Giữ nguyên hướng mặc định cho tới khi người dùng tự xoay/zoom
         if (!hasUserInteracted) {
           currentRotX = DEFAULT_ROT_X;
           currentRotY = DEFAULT_ROT_Y;
