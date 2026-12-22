@@ -617,13 +617,13 @@
     function hitTestModel(clientX, clientY) {
       const cam = sceneEl && sceneEl.camera;
       const meshRoot = modelEl && modelEl.getObject3D('mesh');
-      if (!markerVisible) return false;
+      if (!markerVisible || !cam) return false;
 
-      if (cam && meshRoot) {
-        pointerNdc.x = (clientX / window.innerWidth) * 2 - 1;
-        pointerNdc.y = -(clientY / window.innerHeight) * 2 + 1;
-        raycaster.setFromCamera(pointerNdc, cam);
+      pointerNdc.x = (clientX / window.innerWidth) * 2 - 1;
+      pointerNdc.y = -(clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, cam);
 
+      if (meshRoot) {
         const hits = raycaster.intersectObject(meshRoot, true);
         if (hits && hits.some((h) => h.object && h.object.visible)) {
           return true;
@@ -632,7 +632,7 @@
         meshRoot.updateMatrixWorld(true);
         hitBox.setFromObject(meshRoot);
         if (!hitBox.isEmpty()) {
-          hitBox.expandByScalar(0.25);
+          hitBox.expandByScalar(0.4);
           if (raycaster.ray.intersectBox(hitBox, hitPoint) !== null) {
             return true;
           }
@@ -641,20 +641,19 @@
           if (hitCenter.z <= 1) {
             const sx = (hitCenter.x * 0.5 + 0.5) * window.innerWidth;
             const sy = (-hitCenter.y * 0.5 + 0.5) * window.innerHeight;
-            if (Math.hypot(clientX - sx, clientY - sy) <= 130) {
+            if (Math.hypot(clientX - sx, clientY - sy) <= 180) {
               return true;
             }
           }
         }
       }
 
-      // Dự phòng nếu mesh chưa kịp gắn hoặc bounding box lệch nhẹ khi đang hiện marker
-      if (cam && emergeRig && emergeRig.object3D) {
+      if (emergeRig && emergeRig.object3D) {
         emergeRig.object3D.getWorldPosition(hitCenter).project(cam);
         if (hitCenter.z <= 1) {
           const sx = (hitCenter.x * 0.5 + 0.5) * window.innerWidth;
           const sy = (-hitCenter.y * 0.5 + 0.5) * window.innerHeight;
-          return Math.hypot(clientX - sx, clientY - sy) <= 140;
+          return Math.hypot(clientX - sx, clientY - sy) <= 180;
         }
       }
 
@@ -898,7 +897,7 @@
         const dx = x - lastX;
         const dy = y - lastY;
         gestureMoved += Math.hypot(dx, dy);
-        if (gestureMoved > 8) {
+        if (gestureMoved > 12) {
           hasUserInteracted = true;
         }
         lastX = x;
@@ -912,7 +911,7 @@
         isPinching = false;
       }
       if (e.touches.length === 0) {
-        if (isDragging && gestureMoved <= 12 && !isGuideOpen && !isUiControl(e.target) && hitTestModel(gestureStartX, gestureStartY)) {
+        if (isDragging && gestureMoved <= 18 && !isGuideOpen && !isUiControl(e.target) && hitTestModel(gestureStartX, gestureStartY)) {
           playComSound();
         }
         isDragging = false;
@@ -942,7 +941,7 @@
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
       gestureMoved += Math.hypot(dx, dy);
-      if (gestureMoved > 8) {
+      if (gestureMoved > 12) {
         hasUserInteracted = true;
       }
       lastX = e.clientX;
@@ -951,7 +950,7 @@
     });
 
     window.addEventListener('mouseup', (e) => {
-      if (isDragging && e.button === 0 && gestureMoved <= 12 && !isGuideOpen && !isUiControl(e.target) && hitTestModel(gestureStartX, gestureStartY)) {
+      if (isDragging && gestureMoved <= 18 && !isGuideOpen && !isUiControl(e.target) && hitTestModel(gestureStartX, gestureStartY)) {
         playComSound();
       }
       isDragging = false;
