@@ -550,8 +550,10 @@
     let soundToastTimer = null;
 
     function tryPlayAudioSrc(src) {
-      comAudio.src = src;
-      comAudio.load();
+      if (comAudio.getAttribute('src') !== src && comAudio.src !== new URL(src, window.location.href).href) {
+        comAudio.src = src;
+        comAudio.load();
+      }
       comAudio.currentTime = 0;
       const p = comAudio.play();
       if (p && typeof p.then === 'function') {
@@ -605,32 +607,57 @@
       playComSound();
     });
 
-    // Raycaster + bounding-box hit-test để chạm vào trống cơm dễ trúng hơn
+    // Raycaster + bounding-box + screen-space fallback hit-test để chạm vào trống cơm dễ trúng hơn
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     const hitBox = new THREE.Box3();
     const hitPoint = new THREE.Vector3();
+    const hitCenter = new THREE.Vector3();
 
     function hitTestModel(clientX, clientY) {
       const cam = sceneEl && sceneEl.camera;
       const meshRoot = modelEl && modelEl.getObject3D('mesh');
-      if (!cam || !meshRoot || !markerVisible) return false;
+      if (!markerVisible) return false;
 
-      pointerNdc.x = (clientX / window.innerWidth) * 2 - 1;
-      pointerNdc.y = -(clientY / window.innerHeight) * 2 + 1;
-      raycaster.setFromCamera(pointerNdc, cam);
+      if (cam && meshRoot) {
+        pointerNdc.x = (clientX / window.innerWidth) * 2 - 1;
+        pointerNdc.y = -(clientY / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(pointerNdc, cam);
 
-      const hits = raycaster.intersectObject(meshRoot, true);
-      if (hits && hits.some((h) => h.object && h.object.visible)) {
-        return true;
+        const hits = raycaster.intersectObject(meshRoot, true);
+        if (hits && hits.some((h) => h.object && h.object.visible)) {
+          return true;
+        }
+
+        meshRoot.updateMatrixWorld(true);
+        hitBox.setFromObject(meshRoot);
+        if (!hitBox.isEmpty()) {
+          hitBox.expandByScalar(0.25);
+          if (raycaster.ray.intersectBox(hitBox, hitPoint) !== null) {
+            return true;
+          }
+
+          hitCenter.copy(hitBox.getCenter(hitPoint)).project(cam);
+          if (hitCenter.z <= 1) {
+            const sx = (hitCenter.x * 0.5 + 0.5) * window.innerWidth;
+            const sy = (-hitCenter.y * 0.5 + 0.5) * window.innerHeight;
+            if (Math.hypot(clientX - sx, clientY - sy) <= 130) {
+              return true;
+            }
+          }
+        }
       }
 
-      meshRoot.updateMatrixWorld(true);
-      hitBox.setFromObject(meshRoot);
-      if (!hitBox.isEmpty()) {
-        hitBox.expandByScalar(0.08);
-        return raycaster.ray.intersectBox(hitBox, hitPoint) !== null;
+      // Dự phòng nếu mesh chưa kịp gắn hoặc bounding box lệch nhẹ khi đang hiện marker
+      if (cam && emergeRig && emergeRig.object3D) {
+        emergeRig.object3D.getWorldPosition(hitCenter).project(cam);
+        if (hitCenter.z <= 1) {
+          const sx = (hitCenter.x * 0.5 + 0.5) * window.innerWidth;
+          const sy = (-hitCenter.y * 0.5 + 0.5) * window.innerHeight;
+          return Math.hypot(clientX - sx, clientY - sy) <= 140;
+        }
       }
+
       return false;
     }
 
@@ -825,10 +852,14 @@
 
     function isUiControl(target) {
       return Boolean(
-        target.closest('.hotspot-btn') ||
-        target.closest('#detail-card') ||
-        target.closest('#help-btn') ||
-        target.closest('#sound-toast')
+        target &&
+        target.closest &&
+        (
+          target.closest('.hotspot-btn') ||
+          target.closest('#detail-card') ||
+          target.closest('#help-btn') ||
+          target.closest('#sound-toast')
+        )
       );
     }
 
@@ -881,7 +912,7 @@
         isPinching = false;
       }
       if (e.touches.length === 0) {
-        if (isDragging && gestureMoved <= 12 && !isGuideOpen && hitTestModel(gestureStartX, gestureStartY)) {
+        if (isDragging && gestureMoved <= 12 && !isGuideOpen && !isUiControl(e.target) && hitTestModel(gestureStartX, gestureStartY)) {
           playComSound();
         }
         isDragging = false;
@@ -920,7 +951,7 @@
     });
 
     window.addEventListener('mouseup', (e) => {
-      if (isDragging && gestureMoved <= 12 && !isGuideOpen && !isUiControl(e.target) && hitTestModel(e.clientX, e.clientY)) {
+      if (isDragging && e.button === 0 && gestureMoved <= 12 && !isGuideOpen && !isUiControl(e.target) && hitTestModel(gestureStartX, gestureStartY)) {
         playComSound();
       }
       isDragging = false;
